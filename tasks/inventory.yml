@@ -1,0 +1,65 @@
+---
+- name: Validate required variables
+  ansible.builtin.assert:
+    that:
+      - cloudflare_one_account_id | length > 0
+      - cloudflare_one_api_token | length > 0
+    fail_msg: cloudflare_one_account_id and cloudflare_one_api_token must be set
+    quiet: true
+
+- name: Read each endpoint
+  ansible.builtin.uri:
+    headers:
+      Authorization: "Bearer {{ cloudflare_one_api_token }}"
+    url: "{{ cloudflare_one_api }}/{{ item }}"
+  check_mode: false
+  failed_when: false
+  loop: "{{ cloudflare_one_inventory_endpoints }}"
+  no_log: true
+  register: cloudflare_one_responses
+
+- name: Index the responses by endpoint
+  ansible.builtin.set_fact:
+    cloudflare_one_state: >-
+      {{ dict(cloudflare_one_responses.results | map(attribute='item') | map('regex_replace', '\?.*$', '')
+         | zip(cloudflare_one_responses.results | map(attribute='json.result', default=False))) }}
+    cloudflare_one_errors: >-
+      {{ cloudflare_one_responses.results | rejectattr('status', 'eq', 200) | map(attribute='item')
+         | zip(cloudflare_one_responses.results | rejectattr('status', 'eq', 200) | map(attribute='status')) | list }}
+
+- name: Summarize
+  ansible.builtin.debug:
+    msg: "{{ cloudflare_one_summary | dict2items | map(attribute='key') | zip(cloudflare_one_summary | dict2items | map(attribute='value') | map('to_json')) | map('join', ': ') | list }}"
+  vars:
+    organization: "{{ s['access/organizations'] | default({}, true) }}"
+    idps: "{{ s['access/identity_providers'] | default([], true) }}"
+    apps: "{{ s['access/apps'] | default([], true) }}"
+    policies: "{{ s['access/policies'] | default([], true) }}"
+    rules: "{{ s['gateway/rules'] | default([], true) }}"
+    profiles: "{{ s['devices/policies'] | default([], true) }}"
+    tunnels: "{{ s['cfd_tunnel'] | default([], true) }}"
+    s: "{{ cloudflare_one_state }}"
+    cloudflare_one_summary:
+      errors: "{{ cloudflare_one_errors }}"
+      team: "{{ [organization.auth_domain | default(''), organization.name | default('')] }}"
+      organization: >-
+        {{ organization | dict2items | rejectattr('key', 'in', ['auth_domain', 'created_at', 'name', 'updated_at']) | items2dict }}
+      login_methods: "{{ idps | map(attribute='type') | list }}"
+      apps: >-
+        {{ apps | map(attribute='type') | zip(
+           apps | map(attribute='policies', default=[]) | map('map', attribute='name') | map('list')) | list }}
+      policies: >-
+        {{ policies | map(attribute='name') | zip(
+           policies | map(attribute='decision'),
+           policies | map(attribute='include') | map('length')) | list }}
+      logging: "{{ s['gateway/logging'] | default({}, true) }}"
+      gateway_rules: "{{ rules | map(attribute='name') | zip(rules | map(attribute='enabled')) | list }}"
+      proxy: "{{ s['devices/settings'] | default({}, true) | dict2items | selectattr('key', 'match', 'gateway_') | items2dict }}"
+      profiles: >-
+        {{ profiles | map(attribute='name', default='default') | zip(
+           profiles | map(attribute='service_mode_v2', default={}),
+           profiles | map(attribute='include', default=[])) | list }}
+      devices: "{{ s['devices/physical-devices'] | default([], true) | length }}"
+      tunnels: "{{ tunnels | map(attribute='name') | zip(tunnels | map(attribute='status')) | list }}"
+      hostname_routes: "{{ s['zerotrust/routes/hostname'] | default([], true) | map(attribute='hostname') | list }}"
+      network_routes: "{{ s['teamnet/routes'] | default([], true) | map(attribute='network') | list }}"

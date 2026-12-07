@@ -1,0 +1,29 @@
+---
+- name: Validate required variables
+  ansible.builtin.assert:
+    that:
+      - cloudflare_one_account_id | length > 0
+      - cloudflare_one_api_token | length > 0
+      - cloudflare_one_team | length > 0
+      - cloudflare_one_enrollment_emails | length > 0
+    fail_msg: cloudflare_one_account_id, cloudflare_one_api_token, cloudflare_one_team and cloudflare_one_enrollment_emails must be set
+    quiet: true
+
+- name: Configure the account
+  module_defaults:
+    ansible.builtin.uri:
+      headers:
+        Authorization: "Bearer {{ cloudflare_one_api_token }}"
+      status_code: [200, 201]
+  block:
+    - name: Manage the organization
+      ansible.builtin.import_tasks: organization.yml
+
+    - name: Manage Gateway logging
+      ansible.builtin.import_tasks: logging.yml
+
+    - name: Manage device enrollment
+      ansible.builtin.import_tasks: enrollment.yml
+
+    - name: Manage the default device profile
+      ansible.builtin.import_tasks: device-profile.yml

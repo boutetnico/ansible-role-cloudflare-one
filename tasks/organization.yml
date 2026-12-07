@@ -1,0 +1,19 @@
+---
+- name: Read the organization
+  ansible.builtin.uri:
+    url: "{{ cloudflare_one_api }}/access/organizations"
+  check_mode: false
+  register: cloudflare_one_organization
+
+- name: Set the team and organization names
+  ansible.builtin.uri:
+    body:
+      auth_domain: "{{ cloudflare_one_team }}.cloudflareaccess.com"
+      name: "{{ cloudflare_one_organization_name }}"
+    body_format: json
+    method: PATCH
+    url: "{{ cloudflare_one_api }}/access/organizations"
+  changed_when: true
+  when: >-
+    cloudflare_one_organization.json.result.auth_domain != cloudflare_one_team + '.cloudflareaccess.com'
+    or cloudflare_one_organization.json.result.name | default('') != cloudflare_one_organization_name

@@ -1,0 +1,28 @@
+---
+- name: Converge
+  hosts: all
+
+  vars:
+    cloudflare_one_account_id: "{{ '0' * 32 }}"
+    cloudflare_one_api: "http://127.0.0.1:8080/client/v4/accounts/{{ cloudflare_one_account_id }}"
+    cloudflare_one_api_token: test-token
+    cloudflare_one_team: example
+    cloudflare_one_organization_name: Example
+    cloudflare_one_enrollment_emails:
+      - alice@example.com
+      - bob@example.com
+
+  pre_tasks:
+    - name: Summarize the account before any change
+      ansible.builtin.include_role:
+        name: boutetnico.cloudflare_one
+        tasks_from: inventory
+
+  roles:
+    - role: boutetnico.cloudflare_one
+
+  post_tasks:
+    - name: Summarize the account
+      ansible.builtin.include_role:
+        name: boutetnico.cloudflare_one
+        tasks_from: inventory

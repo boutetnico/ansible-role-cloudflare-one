@@ -1,0 +1,50 @@
+---
+cloudflare_one_account_id: ""
+cloudflare_one_api_token: ""
+cloudflare_one_api: "https://api.cloudflare.com/client/v4/accounts/{{ cloudflare_one_account_id }}"
+cloudflare_one_team: ""
+cloudflare_one_organization_name: "{{ cloudflare_one_team }}"
+
+cloudflare_one_logging:
+  redact_pii: true
+  settings_by_rule_type:
+    dns:
+      log_all: false
+      log_blocks: false
+    http:
+      log_all: false
+      log_blocks: false
+    l4:
+      log_all: false
+      log_blocks: false
+
+cloudflare_one_enrollment_emails: []
+cloudflare_one_enrollment_policy_name: Team members
+
+cloudflare_one_split_tunnel_include:
+  - address: 172.64.128.0/20
+    description: Hostname routes
+  - description: Team domain, for the login
+    host: "{{ cloudflare_one_team }}.cloudflareaccess.com"
+
+cloudflare_one_inventory_endpoints:
+  - tokens/verify
+  - gateway
+  - access/organizations
+  - access/identity_providers?per_page=1000
+  - access/apps?per_page=1000
+  - access/policies?per_page=1000
+  - access/groups?per_page=1000
+  - gateway/configuration
+  - gateway/logging
+  - gateway/rules
+  - gateway/lists
+  - gateway/locations
+  - devices/settings
+  - devices/policy
+  - devices/policies
+  - devices/physical-devices
+  - cfd_tunnel?is_deleted=false&per_page=1000
+  - zerotrust/routes/hostname?per_page=1000
+  - teamnet/routes?per_page=1000
+  - teamnet/virtual_networks

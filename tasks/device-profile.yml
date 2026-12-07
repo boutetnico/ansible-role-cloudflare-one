@@ -1,0 +1,24 @@
+---
+- name: Read the default device profile
+  ansible.builtin.uri:
+    url: "{{ cloudflare_one_api }}/devices/policy"
+  check_mode: false
+  register: cloudflare_one_profile
+
+- name: Route only the Split Tunnel include list through the client
+  ansible.builtin.uri:
+    body:
+      include: "{{ cloudflare_one_split_tunnel_include }}"
+    body_format: json
+    method: PATCH
+    url: "{{ cloudflare_one_api }}/devices/policy"
+  changed_when: true
+  vars:
+    cloudflare_one_include_current: "{{ cloudflare_one_profile.json.result.include | default([], true) }}"
+  when: >-
+    (cloudflare_one_include_current | map(attribute='address', default='') | list
+    + cloudflare_one_include_current | map(attribute='host', default='') | list)
+    | reject('eq', '') | sort
+    != (cloudflare_one_split_tunnel_include | map(attribute='address', default='') | list
+    + cloudflare_one_split_tunnel_include | map(attribute='host', default='') | list)
+    | reject('eq', '') | sort

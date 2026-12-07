@@ -1,0 +1,19 @@
+---
+- name: Prepare
+  hosts: all
+
+  tasks:
+    - name: Copy the Cloudflare API mock
+      ansible.builtin.copy:
+        src: cloudflare_api_mock.py
+        dest: /opt/cloudflare_api_mock.py
+        mode: "0644"
+
+    - name: Start the Cloudflare API mock
+      ansible.builtin.shell: setsid python3 /opt/cloudflare_api_mock.py 8080 test-token > /var/log/cloudflare_api_mock.log 2>&1 < /dev/null &
+      changed_when: true
+
+    - name: Wait for the Cloudflare API mock
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: 8080

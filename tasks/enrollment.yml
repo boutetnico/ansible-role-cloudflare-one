@@ -1,0 +1,104 @@
+---
+- name: Read the login methods
+  ansible.builtin.uri:
+    url: "{{ cloudflare_one_api }}/access/identity_providers?per_page=1000"
+  check_mode: false
+  register: cloudflare_one_idps
+
+- name: Add the One-time PIN login method
+  ansible.builtin.uri:
+    body:
+      config: {}
+      name: One-time PIN
+      type: onetimepin
+    body_format: json
+    method: POST
+    url: "{{ cloudflare_one_api }}/access/identity_providers"
+  changed_when: true
+  register: cloudflare_one_otp_created
+  when: cloudflare_one_idps.json.result | selectattr('type', 'eq', 'onetimepin') | length == 0
+
+- name: Remember the One-time PIN login method
+  ansible.builtin.set_fact:
+    cloudflare_one_otp_id: >-
+      {{ cloudflare_one_otp_created.json.result.id
+         if cloudflare_one_otp_created is changed
+         else (cloudflare_one_idps.json.result | selectattr('type', 'eq', 'onetimepin') | first | default({})).id | default('') }}
+
+- name: Build the enrollment rules
+  ansible.builtin.set_fact:
+    cloudflare_one_enrollment_include: "{{ cloudflare_one_enrollment_include | default([]) + [{'email': {'email': item}}] }}"
+  loop: "{{ cloudflare_one_enrollment_emails }}"
+  loop_control:
+    label: email
+
+- name: Read the Access policies
+  ansible.builtin.uri:
+    url: "{{ cloudflare_one_api }}/access/policies?per_page=1000"
+  check_mode: false
+  register: cloudflare_one_policies
+
+- name: Find the enrollment policy
+  ansible.builtin.set_fact:
+    cloudflare_one_enrollment_policy: >-
+      {{ cloudflare_one_policies.json.result
+         | selectattr('name', 'eq', cloudflare_one_enrollment_policy_name) | first | default({}) }}
+
+- name: Write the enrollment policy
+  ansible.builtin.uri:
+    body:
+      decision: allow
+      include: "{{ cloudflare_one_enrollment_include }}"
+      name: "{{ cloudflare_one_enrollment_policy_name }}"
+    body_format: json
+    method: "{{ 'PUT' if cloudflare_one_enrollment_policy else 'POST' }}"
+    url: "{{ cloudflare_one_api }}/access/policies{{ '/' + cloudflare_one_enrollment_policy.id if cloudflare_one_enrollment_policy else '' }}"
+  changed_when: true
+  register: cloudflare_one_policy_written
+  when: >-
+    not cloudflare_one_enrollment_policy
+    or cloudflare_one_enrollment_policy.decision != 'allow'
+    or cloudflare_one_enrollment_policy.require | default([], true) | length > 0
+    or cloudflare_one_enrollment_policy.exclude | default([], true) | length > 0
+    or cloudflare_one_enrollment_policy.include | map(attribute='email.email', default='') | sort
+    != cloudflare_one_enrollment_emails | sort
+
+- name: Remember the enrollment policy
+  ansible.builtin.set_fact:
+    cloudflare_one_policy_id: >-
+      {{ cloudflare_one_policy_written.json.result.id
+         if cloudflare_one_policy_written is changed
+         else cloudflare_one_enrollment_policy.id | default('') }}
+
+- name: Read the Access applications
+  ansible.builtin.uri:
+    url: "{{ cloudflare_one_api }}/access/apps?per_page=1000"
+  check_mode: false
+  register: cloudflare_one_apps
+
+- name: Find the device enrollment application
+  ansible.builtin.set_fact:
+    cloudflare_one_warp_app: "{{ cloudflare_one_apps.json.result | selectattr('type', 'eq', 'warp') | first | default({}) }}"
+
+- name: Write the device enrollment application
+  ansible.builtin.uri:
+    body: >-
+      {{ cloudflare_one_warp_app | dict2items | selectattr('key', 'in', cloudflare_one_warp_app_writable)
+         | rejectattr('value', 'none') | items2dict
+         | combine({'allowed_idps': [cloudflare_one_otp_id], 'auto_redirect_to_identity': true,
+                    'policies': [cloudflare_one_policy_id], 'type': 'warp'}) }}
+    body_format: json
+    method: "{{ 'PUT' if cloudflare_one_warp_app else 'POST' }}"
+    url: "{{ cloudflare_one_api }}/access/apps{{ '/' + cloudflare_one_warp_app.id if cloudflare_one_warp_app else '' }}"
+  changed_when: true
+  vars:
+    cloudflare_one_warp_app_writable:
+      - custom_deny_url
+      - custom_non_identity_deny_url
+      - custom_pages
+      - session_duration
+  when: >-
+    not cloudflare_one_warp_app
+    or cloudflare_one_warp_app.allowed_idps | default([]) != [cloudflare_one_otp_id]
+    or not cloudflare_one_warp_app.auto_redirect_to_identity | default(false)
+    or cloudflare_one_warp_app.policies | default([]) | map(attribute='id') | list != [cloudflare_one_policy_id]

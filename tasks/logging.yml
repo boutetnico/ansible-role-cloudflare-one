@@ -1,0 +1,17 @@
+---
+- name: Read the Gateway logging settings
+  ansible.builtin.uri:
+    url: "{{ cloudflare_one_api }}/gateway/logging"
+  check_mode: false
+  register: cloudflare_one_logging_current
+
+- name: Turn off Gateway activity logging
+  ansible.builtin.uri:
+    body: "{{ cloudflare_one_logging }}"
+    body_format: json
+    method: PUT
+    url: "{{ cloudflare_one_api }}/gateway/logging"
+  changed_when: true
+  when: >-
+    cloudflare_one_logging_current.json.result
+    != cloudflare_one_logging_current.json.result | combine(cloudflare_one_logging, recursive=true)

@@ -1,0 +1,23 @@
+---
+galaxy_info:
+  role_name: cloudflare_one
+  namespace: boutetnico
+  author: Nicolas Boutet
+  description: Manage a Cloudflare One (Zero Trust) account through the API.
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - jammy
+        - noble
+    - name: Debian
+      versions:
+        - bookworm
+        - trixie
+  galaxy_tags:
+    - cloudflare
+    - vpn
+    - warp
+    - zerotrust
+dependencies: []
