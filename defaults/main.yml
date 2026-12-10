@@ -21,11 +21,18 @@ cloudflare_one_logging:
 cloudflare_one_enrollment_emails: []
 cloudflare_one_enrollment_policy_name: Team members
 
+cloudflare_one_device_settings:
+  gateway_proxy_enabled: true
+
 cloudflare_one_split_tunnel_include:
   - address: 172.64.128.0/20
     description: Hostname routes
   - description: Team domain, for the login
     host: "{{ cloudflare_one_team }}.cloudflareaccess.com"
+
+cloudflare_one_tunnel_name: ""
+cloudflare_one_hostname_routes: []
+cloudflare_one_show_tunnel_token: false
 
 cloudflare_one_inventory_endpoints:
   - tokens/verify

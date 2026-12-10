@@ -1,0 +1,80 @@
+---
+- name: Read the tunnels
+  ansible.builtin.uri:
+    url: "{{ cloudflare_one_api }}/cfd_tunnel?is_deleted=false&per_page=1000"
+  check_mode: false
+  register: cloudflare_one_tunnels
+
+- name: Create the tunnel
+  ansible.builtin.uri:
+    body:
+      config_src: cloudflare
+      name: "{{ cloudflare_one_tunnel_name }}"
+    body_format: json
+    method: POST
+    url: "{{ cloudflare_one_api }}/cfd_tunnel"
+  changed_when: true
+  no_log: true
+  register: cloudflare_one_tunnel_created
+  when: cloudflare_one_tunnels.json.result | selectattr('name', 'eq', cloudflare_one_tunnel_name) | length == 0
+
+- name: Remember the tunnel
+  ansible.builtin.set_fact:
+    cloudflare_one_tunnel_id: >-
+      {{ cloudflare_one_tunnel_created.json.result.id
+         if cloudflare_one_tunnel_created is changed
+         else (cloudflare_one_tunnels.json.result | selectattr('name', 'eq', cloudflare_one_tunnel_name) | first | default({})).id | default('') }}
+
+- name: Read the tunnel token
+  ansible.builtin.uri:
+    url: "{{ cloudflare_one_api }}/cfd_tunnel/{{ cloudflare_one_tunnel_id }}/token"
+  check_mode: false
+  no_log: true
+  register: cloudflare_one_tunnel_token
+  when:
+    - cloudflare_one_show_tunnel_token | bool
+    - cloudflare_one_tunnel_id | length > 0
+
+- name: Show the tunnel token, for cloudflared
+  ansible.builtin.debug:
+    msg: "{{ cloudflare_one_tunnel_token.json.result }}"
+  when: cloudflare_one_tunnel_token is not skipped
+
+- name: Read the hostname routes
+  ansible.builtin.uri:
+    url: "{{ cloudflare_one_api }}/zerotrust/routes/hostname?is_deleted=false&per_page=1000"
+  check_mode: false
+  register: cloudflare_one_routes
+
+- name: Route the hostnames through the tunnel
+  ansible.builtin.uri:
+    body:
+      comment: "{{ item.comment | default('', true) }}"
+      hostname: "{{ item.hostname }}"
+      tunnel_id: "{{ cloudflare_one_tunnel_id }}"
+    body_format: json
+    method: "{{ 'PATCH' if cloudflare_one_route else 'POST' }}"
+    url: "{{ cloudflare_one_api }}/zerotrust/routes/hostname{{ ('/' ~ cloudflare_one_route.id) if cloudflare_one_route else '' }}"
+  changed_when: true
+  loop: "{{ cloudflare_one_hostname_routes }}"
+  loop_control:
+    label: "{{ item.hostname }}"
+  vars:
+    cloudflare_one_route: "{{ cloudflare_one_routes.json.result | selectattr('hostname', 'eq', item.hostname) | first | default({}) }}"
+  when: >-
+    not cloudflare_one_route
+    or cloudflare_one_route.tunnel_id != cloudflare_one_tunnel_id
+    or cloudflare_one_route.comment | default('', true) != item.comment | default('', true)
+
+- name: Remove the other hostname routes of the tunnel
+  ansible.builtin.uri:
+    method: DELETE
+    url: "{{ cloudflare_one_api }}/zerotrust/routes/hostname/{{ item.id }}"
+  changed_when: true
+  loop: >-
+    {{ cloudflare_one_routes.json.result
+       | selectattr('tunnel_id', 'eq', cloudflare_one_tunnel_id)
+       | rejectattr('hostname', 'in', cloudflare_one_hostname_routes | map(attribute='hostname'))
+       | list }}
+  loop_control:
+    label: "{{ item.hostname }}"

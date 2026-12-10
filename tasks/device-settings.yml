@@ -1,0 +1,17 @@
+---
+- name: Read the device settings
+  ansible.builtin.uri:
+    url: "{{ cloudflare_one_api }}/devices/settings"
+  check_mode: false
+  register: cloudflare_one_device_settings_current
+
+- name: Set the device settings
+  ansible.builtin.uri:
+    body: "{{ cloudflare_one_device_settings }}"
+    body_format: json
+    method: PATCH
+    url: "{{ cloudflare_one_api }}/devices/settings"
+  changed_when: true
+  when: >-
+    cloudflare_one_device_settings_current.json.result
+    != cloudflare_one_device_settings_current.json.result | combine(cloudflare_one_device_settings)

@@ -11,6 +11,12 @@
     cloudflare_one_enrollment_emails:
       - alice@example.com
       - bob@example.com
+    cloudflare_one_tunnel_name: example
+    cloudflare_one_hostname_routes:
+      - hostname: app.example.com
+        comment: Application
+      - hostname: new.example.com
+    cloudflare_one_show_tunnel_token: true
 
   pre_tasks:
     - name: Summarize the account before any change

@@ -85,8 +85,37 @@ def test_device_profile_is_in_include_mode(host):
     ]
 
 
-@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH"])
+def test_gateway_proxy_is_enabled(host):
+    settings = get(host, "devices/settings")
+    assert settings == {"gateway_proxy_enabled": True, "use_zt_virtual_ip": True}
+
+
+def test_tunnel_is_created_once(host):
+    tunnels = get(host, "cfd_tunnel?is_deleted=false")
+    assert tunnels == [
+        {
+            "config_src": "cloudflare",
+            "id": "tunnel-example",
+            "name": "example",
+            "status": "inactive",
+        }
+    ]
+
+
+def test_hostname_routes(host):
+    routes = {
+        route["hostname"]: (route["tunnel_id"], route["comment"])
+        for route in get(host, "zerotrust/routes/hostname")
+    }
+    assert routes == {
+        "app.example.com": ("tunnel-example", "Application"),
+        "new.example.com": ("tunnel-example", ""),
+        "other.example.com": ("other-tunnel", "Not ours"),
+    }
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
 def test_only_the_first_converge_writes(host, method):
-    expected = {"POST": 1, "PUT": 3, "PATCH": 2}
+    expected = {"POST": 3, "PUT": 3, "PATCH": 4, "DELETE": 1}
     writes = get(host, "_writes", base="http://127.0.0.1:8080/")
     assert [write["method"] for write in writes].count(method) == expected[method]

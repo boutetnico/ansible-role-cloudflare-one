@@ -9,6 +9,16 @@
     fail_msg: cloudflare_one_account_id, cloudflare_one_api_token, cloudflare_one_team and cloudflare_one_enrollment_emails must be set
     quiet: true
 
+# Routes are matched by exact hostname, and DNS names are case-insensitive.
+- name: Validate the hostname routes
+  ansible.builtin.assert:
+    that: item.hostname == item.hostname | lower
+    fail_msg: "{{ item.hostname }} must be lowercase"
+    quiet: true
+  loop: "{{ cloudflare_one_hostname_routes }}"
+  loop_control:
+    label: "{{ item.hostname }}"
+
 - name: Configure the account
   module_defaults:
     ansible.builtin.uri:
@@ -25,5 +35,12 @@
     - name: Manage device enrollment
       ansible.builtin.import_tasks: enrollment.yml
 
+    - name: Manage the device settings
+      ansible.builtin.import_tasks: device-settings.yml
+
     - name: Manage the default device profile
       ansible.builtin.import_tasks: device-profile.yml
+
+    - name: Manage the tunnel and its hostname routes
+      ansible.builtin.import_tasks: tunnel.yml
+      when: cloudflare_one_tunnel_name | length > 0

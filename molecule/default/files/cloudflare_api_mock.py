@@ -54,8 +54,35 @@ state = {
         "service_mode_v2": {"mode": "warp"},
         "exclude": [{"address": "10.0.0.0/8"}],
     },
-    "devices/settings": {"gateway_proxy_enabled": True, "use_zt_virtual_ip": True},
+    "devices/settings": {"gateway_proxy_enabled": False, "use_zt_virtual_ip": True},
     "gateway/rules": [],
+    "cfd_tunnel": [
+        {
+            "id": "deleted-tunnel",
+            "name": "example",
+            "deleted_at": "2026-01-01T00:00:00Z",
+        }
+    ],
+    "zerotrust/routes/hostname": [
+        {
+            "id": "moved-route",
+            "hostname": "app.example.com",
+            "tunnel_id": "other-tunnel",
+            "comment": "",
+        },
+        {
+            "id": "removed-route",
+            "hostname": "removed.example.com",
+            "tunnel_id": "tunnel-example",
+            "comment": "",
+        },
+        {
+            "id": "other-route",
+            "hostname": "other.example.com",
+            "tunnel_id": "other-tunnel",
+            "comment": "Not ours",
+        },
+    ],
 }
 writes = []
 
@@ -92,7 +119,7 @@ class Handler(BaseHTTPRequestHandler):
         if not match:
             self.reply(404, None)
             return None
-        return self.path[match.end() :].split("?")[0]
+        return self.path[match.end() :]
 
     def body(self):
         length = int(self.headers.get("Content-Length", 0))
@@ -102,7 +129,15 @@ class Handler(BaseHTTPRequestHandler):
         path = self.route()
         if path is None:
             return
-        if path == "tokens/verify":
+        path, _, query = path.partition("?")
+        if path.startswith("cfd_tunnel/") and path.endswith("/token"):
+            self.reply(200, "token-of-" + path.split("/")[1])
+        elif path in ("cfd_tunnel", "zerotrust/routes/hostname"):
+            items = state[path]
+            if "is_deleted=false" in query:
+                items = [item for item in items if not item.get("deleted_at")]
+            self.reply(200, items)
+        elif path == "tokens/verify":
             self.reply(200, {"status": "active"})
         elif path == "access/apps":
             self.reply(200, [app_view(app) for app in state[path]])
@@ -119,39 +154,57 @@ class Handler(BaseHTTPRequestHandler):
             return
         body = self.body()
         writes.append({"method": method, "path": path, "keys": sorted(body)})
-        parts = path.split("/")
-        collection = "/".join(parts[:2])
-        if method == "POST" and collection in state:
-            item = {**body, "id": str(uuid.uuid4())}
+        collection = next(
+            (key for key in state if path == key or path.startswith(key + "/")), None
+        )
+        if collection is None:
+            self.reply(404, None)
+            return
+        item_id = path[len(collection) + 1 :]
+        if method == "PUT" and None in body.values():
+            self.reply(400, None)
+        elif isinstance(state[collection], dict):
+            self.write_settings(method, collection, body)
+        elif not item_id and method == "POST":
+            # Predictable tunnel ids, so a seeded route can belong to the new tunnel
+            if collection == "cfd_tunnel":
+                item_id = "tunnel-" + body["name"]
+            else:
+                item_id = str(uuid.uuid4())
+            item = {**body, "id": item_id}
+            if collection == "cfd_tunnel":
+                item["status"] = "inactive"
             state[collection].append(item)
             result = app_view(item) if collection == "access/apps" else item
             self.reply(201, result)
-        elif method == "PUT" and None in body.values():
-            self.reply(400, None)
-        elif method == "PUT" and len(parts) == 3 and collection in state:
-            items = [item for item in state[collection] if item["id"] == parts[2]]
-            if not items:
-                self.reply(404, None)
-                return
-            items[0].clear()
-            items[0].update({**body, "id": parts[2]})
-            result = app_view(items[0]) if collection == "access/apps" else items[0]
-            self.reply(200, result)
-        elif method == "PUT" and path == "access/organizations":
-            self.reply(400, None)
-        elif method == "PUT" and path == "gateway/logging":
-            state[path].update(body)
-            self.reply(200, state[path])
-        elif method == "PATCH" and path == "access/organizations":
-            state[path].update(body)
-            self.reply(200, state[path])
-        elif method == "PATCH" and path == "devices/policy":
-            if "include" in body:
-                state[path].pop("exclude", None)
-            state[path].update(body)
-            self.reply(200, state[path])
+        elif item_id and method in ("PUT", "PATCH", "DELETE"):
+            self.write_item(method, collection, item_id, body)
         else:
+            self.reply(405, None)
+
+    def write_settings(self, method, path, body):
+        if method == "PUT" and path == "access/organizations":
+            self.reply(400, None)
+            return
+        if method == "PATCH" and path == "devices/policy" and "include" in body:
+            state[path].pop("exclude", None)
+        state[path].update(body)
+        self.reply(200, state[path])
+
+    def write_item(self, method, collection, item_id, body):
+        items = [item for item in state[collection] if item["id"] == item_id]
+        if not items:
             self.reply(404, None)
+            return
+        item = items[0]
+        if method == "DELETE":
+            state[collection].remove(item)
+        elif method == "PUT":
+            item.clear()
+            item.update({**body, "id": item_id})
+        else:
+            item.update(body)
+        self.reply(200, app_view(item) if collection == "access/apps" else item)
 
     def do_POST(self):
         self.write("POST")
@@ -161,6 +214,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_PATCH(self):
         self.write("PATCH")
+
+    def do_DELETE(self):
+        self.write("DELETE")
 
 
 HTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()

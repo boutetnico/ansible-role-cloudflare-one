@@ -4,7 +4,7 @@
 ansible-role-cloudflare-one
 ===========================
 
-This role manages a [Cloudflare One](https://developers.cloudflare.com/cloudflare-one/) (Zero Trust) account through the API: team name, Gateway logging, device enrollment by [One-time PIN](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/) for a list of emails, and the [Split Tunnels](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/configure/route-traffic/split-tunnels/) include list of the default device profile. A setting is written only when it differs from the account.
+This role manages a [Cloudflare One](https://developers.cloudflare.com/cloudflare-one/) (Zero Trust) account through the API: team name, Gateway logging, device enrollment by [One-time PIN](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/) for a list of emails, device settings such as the Gateway proxy, the [Split Tunnels](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/configure/route-traffic/split-tunnels/) include list of the default device profile, and a remotely-managed tunnel with its [hostname routes](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/private-net/cloudflared/connect-private-hostname/). A setting is written only when it differs from the account. Routes of the tunnel missing from `cloudflare_one_hostname_routes` are removed.
 
 `tasks_from: inventory` prints one line per setting and changes nothing. Both support check mode.
 
@@ -13,7 +13,7 @@ Requirements
 
 Ansible 2.15 or newer.
 
-An [account API token](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/) with these permissions: Zero Trust, Access: Apps, Access: Policies (all Edit).
+An [account API token](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/) with these permissions: Zero Trust, Access: Apps, Access: Policies, Cloudflare One Connector: cloudflared, Cloudflare One Networks (all Edit).
 
 Supported Platforms
 -------------------
@@ -32,7 +32,11 @@ Role Variables
 | cloudflare_one_enrollment_emails      | true     | `[]`                             | list    | Emails allowed to enroll a device.                                              |
 | cloudflare_one_enrollment_policy_name | true     | `Team members`                   | string  | Name of the reusable Access policy holding the emails.                          |
 | cloudflare_one_logging                | true     | all logging off, PII redacted    | dict    | Body of `PUT /gateway/logging`. See `defaults/main.yml`.                        |
+| cloudflare_one_device_settings        | true     | Gateway proxy on                 | dict    | Fields of `PATCH /devices/settings`. The proxy is required by hostname routes.  |
 | cloudflare_one_split_tunnel_include   | true     | hostname routes and team domain  | list    | Include list of the default device profile. See `defaults/main.yml`.            |
+| cloudflare_one_tunnel_name            | false    |                                  | string  | Name of the remotely-managed tunnel. Empty skips the tunnel and its routes.     |
+| cloudflare_one_hostname_routes        | false    | `[]`                             | list    | Lowercase hostnames routed through the tunnel: `hostname`, optional `comment`.  |
+| cloudflare_one_show_tunnel_token      | false    | `false`                          | bool    | Print the token cloudflared needs to run the tunnel.                            |
 | cloudflare_one_api                    | true     | `https://api.cloudflare.com/...` | string  | API base URL of the account.                                                    |
 | cloudflare_one_inventory_endpoints    | true     |                                  | list    | Endpoints read by `tasks_from: inventory`. See `defaults/main.yml`.             |
 
